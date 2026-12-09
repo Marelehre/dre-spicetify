@@ -1,20 +1,132 @@
 // NAME: DRE Cover
-// DESCRIPTION: Eigene Cover für Songs oder Alben (Rechtsklick → "Cover ändern"). Nur lokal in deinem Spotify sichtbar.
+// DESCRIPTION: Custom covers for songs, albums or all songs (right-click → "Change cover"). Only visible in your own Spotify client. English / Deutsch.
 (function dreCover() {
   if (!(window.Spicetify && Spicetify.Platform && Spicetify.Player && Spicetify.ContextMenu && Spicetify.Menu && Spicetify.PopupModal && Spicetify.showNotification && Spicetify.GraphQL && Spicetify.GraphQL.Definitions && Spicetify.GraphQL.Definitions.getTrack && document.body)) {
     setTimeout(dreCover, 300);
     return;
   }
 
-  // ---------- Speicher ----------
+  // ---------- Language (shared with DRE Home) ----------
+  const LANG_KEY = "dre:lang"; // "auto" | "en" | "de"
+  const STRINGS = {
+    en: {
+      menuList: "Custom covers",
+      ctxChange: "Change cover",
+      ctxReset: "Reset cover",
+      language: "Language",
+      langAuto: "Automatic (Spotify language)",
+      original: "Original",
+      newCover: "New",
+      appliesTo: "Applies to",
+      onlyThisSong: "Only this song",
+      wholeAlbum: (n) => `Whole album "${n}"`,
+      wholeAlbumShort: "Whole album",
+      source: "Source",
+      srcUrl: "Link (URL)",
+      srcFile: "Image from PC",
+      imageUrl: "Image URL",
+      file: "File",
+      restore: "Restore original",
+      save: "Save",
+      edit: "Edit",
+      remove: "Remove",
+      selected: "Selected: ",
+      storedImage: "The saved image will be used.",
+      noImage: "No image selected yet.",
+      urlTip: 'Tip: right-click an image in your browser → "Copy image address". GIFs work too.',
+      editorTitle: (n) => `Change cover – ${n}`,
+      infoError: (e) => "Couldn't load cover info: " + e,
+      noCoverFound: "No cover found for this item.",
+      restored: "Original cover restored",
+      enterUrl: "Please enter an image URL.",
+      chooseImage: "Please choose an image.",
+      saved: "Cover saved",
+      saveError: (e) => "Couldn't save the cover: " + e,
+      globalTitle: "One cover for all songs",
+      active: "Active",
+      preview: "Preview",
+      whereShow: "Where to show",
+      everywhere: "Everywhere (all album covers)",
+      nowPlaying: "Only for the playing song",
+      globalHint: "Custom covers for single songs/albums take priority. Playlist and artist images stay unchanged.",
+      singleTitle: "Covers for single songs/albums",
+      globalSaved: "Cover for all songs saved",
+      globalOff: "Cover for all songs turned off",
+      saveFailed: (e) => "Saving failed: " + e,
+      emptyList: 'No custom covers yet. Right-click a song or album → "Change cover".',
+      noCustomCover: "This item has no custom cover.",
+    },
+    de: {
+      menuList: "Eigene Cover",
+      ctxChange: "Cover ändern",
+      ctxReset: "Cover zurücksetzen",
+      language: "Sprache",
+      langAuto: "Automatisch (Spotify-Sprache)",
+      original: "Original",
+      newCover: "Neu",
+      appliesTo: "Gilt für",
+      onlyThisSong: "Nur dieses Lied",
+      wholeAlbum: (n) => `Ganzes Album „${n}“`,
+      wholeAlbumShort: "Ganzes Album",
+      source: "Quelle",
+      srcUrl: "Link (URL)",
+      srcFile: "Bild vom PC",
+      imageUrl: "Bild-URL",
+      file: "Datei",
+      restore: "Original wiederherstellen",
+      save: "Speichern",
+      edit: "Bearbeiten",
+      remove: "Entfernen",
+      selected: "Ausgewählt: ",
+      storedImage: "Gespeichertes Bild wird verwendet.",
+      noImage: "Noch kein Bild ausgewählt.",
+      urlTip: "Tipp: Rechtsklick auf ein Bild im Browser → „Bildadresse kopieren“. GIFs gehen auch.",
+      editorTitle: (n) => `Cover ändern – ${n}`,
+      infoError: (e) => "Cover-Infos konnten nicht geladen werden: " + e,
+      noCoverFound: "Für diesen Eintrag wurde kein Cover gefunden.",
+      restored: "Original-Cover wiederhergestellt",
+      enterUrl: "Bitte eine Bild-URL eingeben.",
+      chooseImage: "Bitte ein Bild auswählen.",
+      saved: "Cover gespeichert",
+      saveError: (e) => "Cover konnte nicht gespeichert werden: " + e,
+      globalTitle: "Ein Cover für alle Lieder",
+      active: "Aktiv",
+      preview: "Vorschau",
+      whereShow: "Wo anzeigen",
+      everywhere: "Überall (alle Album-Cover)",
+      nowPlaying: "Nur beim laufenden Song",
+      globalHint: "Eigene Cover für einzelne Songs/Alben haben Vorrang. Playlist- und Künstlerbilder bleiben unverändert.",
+      singleTitle: "Cover für einzelne Songs/Alben",
+      globalSaved: "Cover für alle Lieder gespeichert",
+      globalOff: "Cover für alle Lieder deaktiviert",
+      saveFailed: (e) => "Speichern fehlgeschlagen: " + e,
+      emptyList: "Noch keine eigenen Cover. Rechtsklick auf einen Song oder ein Album → „Cover ändern“.",
+      noCustomCover: "Dieser Eintrag hat kein eigenes Cover.",
+    },
+  };
+  const langSetting = () => localStorage.getItem(LANG_KEY) || "auto";
+  function lang() {
+    const s = langSetting();
+    if (s === "en" || s === "de") return s;
+    let loc = "";
+    try { loc = (Spicetify.Locale && Spicetify.Locale.getLocale && Spicetify.Locale.getLocale()) || ""; } catch {}
+    loc = loc || navigator.language || "en";
+    return loc.toLowerCase().startsWith("de") ? "de" : "en";
+  }
+  const t = (key, ...args) => {
+    const v = STRINGS[lang()][key] ?? STRINGS.en[key];
+    return typeof v === "function" ? v(...args) : v;
+  };
+
+  // ---------- Storage ----------
   // covers[key] = { scope: "track"|"album", hash, uri, name, source: "url"|"file", url }
-  // key: track → Track-URI, album → "album:" + Bild-Hash
+  // key: track → track URI, album → "album:" + image hash
   const KEY = "dre-cover:covers";
   let covers = {};
   try { covers = JSON.parse(localStorage.getItem(KEY) || "{}"); } catch { covers = {}; }
   const saveCovers = () => localStorage.setItem(KEY, JSON.stringify(covers));
 
-  // Ein Cover für alle Lieder: { enabled, scope: "everywhere"|"nowplaying", source: "url"|"file", url }
+  // One cover for all songs: { enabled, scope: "everywhere"|"nowplaying", source: "url"|"file", url }
   const GKEY = "dre-cover:global";
   const GDEFAULTS = { enabled: false, scope: "everywhere", source: "url", url: "" };
   let globalCover = Object.assign({}, GDEFAULTS);
@@ -42,7 +154,7 @@
   const getFile = (k) => idb("readonly", (s) => s.get(k));
   const delFile = (k) => idb("readwrite", (s) => s.delete(k));
 
-  // Fertige Bild-URLs pro Key (Object-URLs für Dateien)
+  // Resolved image URLs per key (object URLs for files)
   const resolved = new Map();
   async function resolveAll() {
     for (const u of resolved.values()) if (u.startsWith("blob:")) URL.revokeObjectURL(u);
@@ -65,8 +177,8 @@
     }
   }
 
-  // ---------- Hilfen ----------
-  // Album-Cover-URLs: .../image/ab67616d<8 Zeichen Größe><24 Zeichen Hash> oder spotify:image:...
+  // ---------- Helpers ----------
+  // Album cover URLs: .../image/ab67616d<8-char size><24-char hash> or spotify:image:...
   const HASH_RE = /(?:\/image\/|spotify:image:)ab67616d[0-9a-f]{8}([0-9a-f]{24})/;
   const hashOf = (src) => { const m = HASH_RE.exec(src || ""); return m ? m[1] : null; };
 
@@ -82,7 +194,7 @@
     return { uri: item.uri, hash: hashOf(img) };
   }
 
-  // Track-URI einer Tracklist-Zeile aus den React-Props lesen
+  // Read the track URI of a tracklist row from its React props
   function rowTrackUri(row) {
     const k = Object.keys(row).find((k) => k.startsWith("__reactFiber"));
     let f = k && row[k];
@@ -95,26 +207,26 @@
 
   const NOW_PLAYING_SEL = ".Root__now-playing-bar, .Root__right-sidebar, .main-nowPlayingWidget-coverArt, [data-testid='now-playing-widget'], [data-testid='cover-art-container'], .npv-main-container, #lyrics-cinema, .lyrics-lyricsContainer-LyricsContainer";
 
-  // Welches eigene Cover gehört zu diesem <img>?
+  // Which custom cover belongs to this <img>?
   function coverFor(img, origSrc) {
     const hash = hashOf(origSrc);
     if (!hash) return null;
 
-    // 1) Song-genau: Zeile in einer Tracklist
+    // 1) Per song: a row in a tracklist
     const row = img.closest('[role="row"]');
     if (row && row.closest(".Root__main-view")) {
       const uri = rowTrackUri(row);
       if (uri && covers[uri] && resolved.has(uri)) return resolved.get(uri);
     }
-    // 2) Song-genau: gerade laufender Song (Player unten, Seitenleiste, Vollbild)
+    // 2) Per song: the playing song (player bar, sidebar, fullscreen)
     if (img.closest(NOW_PLAYING_SEL)) {
       const cur = currentTrack();
       if (cur && covers[cur.uri] && resolved.has(cur.uri) && (!cur.hash || cur.hash === hash)) return resolved.get(cur.uri);
     }
-    // 3) Ganzes Album: überall, wo das Album-Cover vorkommt
+    // 3) Whole album: everywhere this album cover shows up
     const ak = "album:" + hash;
     if (covers[ak] && resolved.has(ak)) return resolved.get(ak);
-    // 4) Ein Cover für alle Lieder (eigene Song-/Album-Cover haben Vorrang)
+    // 4) One cover for all songs (song/album covers take priority)
     if (resolved.has("__global__")) {
       if (globalCover.scope === "everywhere" || img.closest(NOW_PLAYING_SEL)) return resolved.get("__global__");
     }
@@ -122,7 +234,7 @@
   }
 
   function applyImg(img) {
-    // Wenn React eine neue Quelle gesetzt hat, ist das das neue Original
+    // If React set a new source, that is the new original
     if (img.dataset.dreApplied !== img.getAttribute("src")) {
       img.dataset.dreOrig = img.getAttribute("src") || "";
       img.dataset.dreOrigSet = img.getAttribute("srcset") || "";
@@ -136,7 +248,7 @@
       img.dataset.dreApplied = custom;
       img.setAttribute("data-dre-cover", "");
     } else if (img.hasAttribute("data-dre-cover")) {
-      // Cover wurde entfernt → Original zurück
+      // Cover was removed → put the original back
       img.removeAttribute("data-dre-cover");
       delete img.dataset.dreApplied;
       if (img.dataset.dreOrigSet) img.setAttribute("srcset", img.dataset.dreOrigSet);
@@ -149,7 +261,8 @@
     document.querySelectorAll("img").forEach(applyImg);
   }
 
-  // ---------- DOM beobachten ----------
+  // ---------- Watch the DOM ----------
+  // Handled directly in the observer (not requestAnimationFrame): rAF doesn't run while the window is in the background.
   const pending = new Set();
   const queue = (img) => pending.add(img);
   new MutationObserver((muts) => {
@@ -205,15 +318,15 @@
   `;
   document.head.appendChild(style);
 
-  // ---------- Infos zu Song/Album holen ----------
+  // ---------- Song/album info ----------
   async function fetchInfo(uri) {
     if (uri.startsWith("spotify:track:")) {
       const r = await Spicetify.GraphQL.Request(Spicetify.GraphQL.Definitions.getTrack, { uri });
-      const t = r && r.data && r.data.trackUnion;
-      const album = t && t.albumOfTrack;
+      const tr = r && r.data && r.data.trackUnion;
+      const album = tr && tr.albumOfTrack;
       const srcs = (album && album.coverArt && album.coverArt.sources) || [];
       const big = srcs.slice().sort((a, b) => (b.width || 0) - (a.width || 0))[0];
-      return { name: (t && t.name) || "Song", albumName: (album && album.name) || "Album", image: big && big.url, hash: big && hashOf(big.url) };
+      return { name: (tr && tr.name) || "Song", albumName: (album && album.name) || "Album", image: big && big.url, hash: big && hashOf(big.url) };
     }
     const r = await Spicetify.GraphQL.Request(Spicetify.GraphQL.Definitions.getAlbum, { uri, locale: "", offset: 0, limit: 1 });
     const a = r && r.data && r.data.albumUnion;
@@ -222,7 +335,7 @@
     return { name: (a && a.name) || "Album", albumName: (a && a.name) || "Album", image: big && big.url, hash: big && hashOf(big.url) };
   }
 
-  // Bestehendes eigenes Cover zu einer URI finden
+  // Find an existing custom cover for a URI
   function existingKeyFor(uri, hash) {
     if (covers[uri]) return uri;
     if (hash && covers["album:" + hash]) return "album:" + hash;
@@ -239,12 +352,12 @@
     scanAll();
   }
 
-  // ---------- Fenster: Cover ändern ----------
+  // ---------- Window: change cover ----------
   async function openEditor(uri) {
     let info;
     try { info = await fetchInfo(uri); }
-    catch (e) { Spicetify.showNotification("Cover-Infos konnten nicht geladen werden: " + e, true); return; }
-    if (!info.hash) { Spicetify.showNotification("Für diesen Eintrag wurde kein Cover gefunden.", true); return; }
+    catch (e) { Spicetify.showNotification(t("infoError", e), true); return; }
+    if (!info.hash) { Spicetify.showNotification(t("noCoverFound"), true); return; }
 
     const isTrack = uri.startsWith("spotify:track:");
     const existingKey = existingKeyFor(uri, info.hash);
@@ -260,41 +373,41 @@
     el.className = "dre-cover";
     el.innerHTML = `
       <div class="previews">
-        <figure><img id="c-old"><div>Original</div></figure>
+        <figure><img id="c-old"><div>${t("original")}</div></figure>
         <div class="arrow">→</div>
-        <figure><img id="c-new"><div>Neu</div></figure>
+        <figure><img id="c-new"><div>${t("newCover")}</div></figure>
       </div>
       <div class="row ${isTrack ? "" : "hidden"}">
-        <label>Gilt für</label>
+        <label>${t("appliesTo")}</label>
         <select id="c-scope">
-          <option value="track">Nur dieses Lied</option>
+          <option value="track">${t("onlyThisSong")}</option>
           <option value="album"></option>
         </select>
       </div>
       <div class="row">
-        <label>Quelle</label>
+        <label>${t("source")}</label>
         <select id="c-source">
-          <option value="url">Link (URL)</option>
-          <option value="file">Bild vom PC</option>
+          <option value="url">${t("srcUrl")}</option>
+          <option value="file">${t("srcFile")}</option>
         </select>
       </div>
       <div class="row" id="c-url-row">
-        <label for="c-url">Bild-URL</label>
+        <label for="c-url">${t("imageUrl")}</label>
         <input type="text" id="c-url" placeholder="https://...">
       </div>
       <div class="row" id="c-file-row">
-        <label>Datei</label>
+        <label>${t("file")}</label>
         <input type="file" id="c-file" accept="image/*">
       </div>
       <div class="hint" id="c-hint"></div>
       <div class="row" style="justify-content:flex-end">
-        <button class="btn ${existing ? "" : "hidden"}" id="c-reset">Original wiederherstellen</button>
-        <button class="btn primary" id="c-save">Speichern</button>
+        <button class="btn ${existing ? "" : "hidden"}" id="c-reset">${t("restore")}</button>
+        <button class="btn primary" id="c-save">${t("save")}</button>
       </div>
     `;
     const $ = (id) => el.querySelector("#" + id);
     $("c-old").src = info.image || "";
-    $("c-scope").options[1].textContent = `Ganzes Album „${info.albumName}“`;
+    $("c-scope").options[1].textContent = t("wholeAlbum", info.albumName);
 
     let previewUrl = "";
     function setPreview(u) { $("c-new").src = u || info.image || ""; }
@@ -305,13 +418,13 @@
       $("c-file-row").classList.toggle("hidden", st.source !== "file");
       $("c-url").value = st.url;
       if (st.source === "file") {
-        $("c-hint").textContent = st.file ? "Ausgewählt: " + st.file.name
-          : (existing && existing.source === "file" ? "Gespeichertes Bild wird verwendet." : "Noch kein Bild ausgewählt.");
+        $("c-hint").textContent = st.file ? t("selected") + st.file.name
+          : (existing && existing.source === "file" ? t("storedImage") : t("noImage"));
       } else {
-        $("c-hint").textContent = "Tipp: Rechtsklick auf ein Bild im Browser → „Bildadresse kopieren“. GIFs gehen auch.";
+        $("c-hint").textContent = t("urlTip");
       }
     }
-    // Vorschau des bestehenden eigenen Covers
+    // Preview of the existing custom cover
     if (existingKey && resolved.has(existingKey)) setPreview(resolved.get(existingKey)); else setPreview("");
 
     $("c-scope").addEventListener("change", (e) => (st.scope = e.target.value));
@@ -327,19 +440,19 @@
     $("c-reset").addEventListener("click", async () => {
       await removeCover(existingKey);
       Spicetify.PopupModal.hide();
-      Spicetify.showNotification("Original-Cover wiederhergestellt");
+      Spicetify.showNotification(t("restored"));
     });
     $("c-save").addEventListener("click", async () => {
       const key = st.scope === "track" ? uri : "album:" + info.hash;
-      if (st.source === "url" && !st.url) { Spicetify.showNotification("Bitte eine Bild-URL eingeben.", true); return; }
+      if (st.source === "url" && !st.url) { Spicetify.showNotification(t("enterUrl"), true); return; }
       const keepOldFile = st.source === "file" && !st.file && existing && existing.source === "file";
-      if (st.source === "file" && !st.file && !keepOldFile) { Spicetify.showNotification("Bitte ein Bild auswählen.", true); return; }
+      if (st.source === "file" && !st.file && !keepOldFile) { Spicetify.showNotification(t("chooseImage"), true); return; }
       try {
         if (st.source === "file") {
           const blob = st.file || (await getFile(existingKey));
           await putFile(key, blob);
         }
-        // Alten Eintrag entfernen, falls der Geltungsbereich gewechselt wurde
+        // Drop the old entry if the scope changed
         if (existingKey && existingKey !== key) {
           if (covers[existingKey].source === "file") await delFile(existingKey).catch(() => {});
           delete covers[existingKey];
@@ -354,141 +467,180 @@
         await resolveAll();
         scanAll();
         Spicetify.PopupModal.hide();
-        Spicetify.showNotification("Cover gespeichert");
+        Spicetify.showNotification(t("saved"));
       } catch (e) {
-        Spicetify.showNotification("Cover konnte nicht gespeichert werden: " + e, true);
+        Spicetify.showNotification(t("saveError", e), true);
       }
     });
 
     refresh();
-    Spicetify.PopupModal.display({ title: `Cover ändern – ${info.name}`, content: el, isLarge: true });
+    Spicetify.PopupModal.display({ title: t("editorTitle", info.name), content: el, isLarge: true });
   }
 
-  // ---------- Fenster: Alle eigenen Cover ----------
+  // ---------- Window: all custom covers ----------
   function openList() {
     const el = document.createElement("div");
     el.className = "dre-cover";
-
-    // --- Abschnitt: Ein Cover für alle Lieder ---
-    const g = Object.assign({}, globalCover, { file: null });
-    const gEl = document.createElement("div");
-    gEl.className = "dre-cover";
-    gEl.innerHTML = `
-      <h3 style="margin:0">Ein Cover für alle Lieder</h3>
-      <div class="row">
-        <label for="g-enabled">Aktiv</label>
-        <input type="checkbox" id="g-enabled">
-      </div>
-      <div class="previews"><figure><img id="g-prev"><div>Vorschau</div></figure></div>
-      <div class="row">
-        <label>Wo anzeigen</label>
-        <select id="g-scope">
-          <option value="everywhere">Überall (alle Album-Cover)</option>
-          <option value="nowplaying">Nur beim laufenden Song</option>
-        </select>
-      </div>
-      <div class="row">
-        <label>Quelle</label>
-        <select id="g-source">
-          <option value="url">Link (URL)</option>
-          <option value="file">Bild vom PC</option>
-        </select>
-      </div>
-      <div class="row" id="g-url-row">
-        <label for="g-url">Bild-URL</label>
-        <input type="text" id="g-url" placeholder="https://...">
-      </div>
-      <div class="row" id="g-file-row">
-        <label>Datei</label>
-        <input type="file" id="g-file" accept="image/*">
-      </div>
-      <div class="hint">Eigene Cover für einzelne Songs/Alben haben Vorrang. Playlist- und Künstlerbilder bleiben unverändert.</div>
-      <div class="row" style="justify-content:flex-end">
-        <button class="btn primary" id="g-save">Speichern</button>
-      </div>
-      <hr style="width:100%;border:none;border-top:1px solid rgba(255,255,255,.15);margin:4px 0">
-      <h3 style="margin:0">Cover für einzelne Songs/Alben</h3>
-    `;
-    const $g = (id) => gEl.querySelector("#" + id);
     let gPreview = "";
-    function gRefresh() {
-      $g("g-enabled").checked = g.enabled;
-      $g("g-scope").value = g.scope;
-      $g("g-source").value = g.source;
-      $g("g-url").value = g.url;
-      $g("g-url-row").classList.toggle("hidden", g.source !== "url");
-      $g("g-file-row").classList.toggle("hidden", g.source !== "file");
-      const p = g.source === "file" ? (gPreview || (globalCover.source === "file" && resolved.get("__global__")) || "") : g.url;
-      $g("g-prev").src = p || "";
-    }
-    // Vorschau eines gespeicherten Bildes, auch wenn gerade deaktiviert
-    if (!resolved.has("__global__") && globalCover.source === "file") {
-      getFile("__global__").then((b) => { if (b && !gPreview) { gPreview = URL.createObjectURL(b); gRefresh(); } }).catch(() => {});
-    }
-    $g("g-enabled").addEventListener("change", (e) => (g.enabled = e.target.checked));
-    $g("g-scope").addEventListener("change", (e) => (g.scope = e.target.value));
-    $g("g-source").addEventListener("change", (e) => { g.source = e.target.value; gRefresh(); });
-    $g("g-url").addEventListener("input", (e) => { g.url = e.target.value.trim(); gRefresh(); });
-    $g("g-file").addEventListener("change", (e) => {
-      g.file = e.target.files[0] || null;
-      if (g.file) gPreview = URL.createObjectURL(g.file);
-      gRefresh();
-    });
-    $g("g-save").addEventListener("click", async () => {
-      if (g.enabled && g.source === "url" && !g.url) { Spicetify.showNotification("Bitte eine Bild-URL eingeben.", true); return; }
-      try {
-        if (g.source === "file") {
-          if (g.file) await putFile("__global__", g.file);
-          else if (g.enabled && !(await getFile("__global__"))) { Spicetify.showNotification("Bitte ein Bild auswählen.", true); return; }
+    const g = Object.assign({}, globalCover, { file: null });
+
+    // Builds the window in the current language; called again when the language changes.
+    function build() {
+      el.innerHTML = "";
+
+      // --- Language ---
+      const langEl = document.createElement("div");
+      langEl.className = "row";
+      langEl.innerHTML = `
+        <label for="g-lang">${t("language")}</label>
+        <select id="g-lang">
+          <option value="auto">${t("langAuto")}</option>
+          <option value="en">English</option>
+          <option value="de">Deutsch</option>
+        </select>`;
+      langEl.querySelector("#g-lang").value = langSetting();
+      langEl.querySelector("#g-lang").addEventListener("change", (e) => {
+        localStorage.setItem(LANG_KEY, e.target.value);
+        window.dispatchEvent(new Event("dre:lang"));
+        build();
+        Spicetify.PopupModal.display({ title: t("menuList"), content: el, isLarge: true });
+      });
+
+      // --- One cover for all songs ---
+      const gEl = document.createElement("div");
+      gEl.className = "dre-cover";
+      gEl.innerHTML = `
+        <h3 style="margin:0">${t("globalTitle")}</h3>
+        <div class="row">
+          <label for="g-enabled">${t("active")}</label>
+          <input type="checkbox" id="g-enabled">
+        </div>
+        <div class="previews"><figure><img id="g-prev"><div>${t("preview")}</div></figure></div>
+        <div class="row">
+          <label>${t("whereShow")}</label>
+          <select id="g-scope">
+            <option value="everywhere">${t("everywhere")}</option>
+            <option value="nowplaying">${t("nowPlaying")}</option>
+          </select>
+        </div>
+        <div class="row">
+          <label>${t("source")}</label>
+          <select id="g-source">
+            <option value="url">${t("srcUrl")}</option>
+            <option value="file">${t("srcFile")}</option>
+          </select>
+        </div>
+        <div class="row" id="g-url-row">
+          <label for="g-url">${t("imageUrl")}</label>
+          <input type="text" id="g-url" placeholder="https://...">
+        </div>
+        <div class="row" id="g-file-row">
+          <label>${t("file")}</label>
+          <input type="file" id="g-file" accept="image/*">
+        </div>
+        <div class="hint">${t("globalHint")}</div>
+        <div class="row" style="justify-content:flex-end">
+          <button class="btn primary" id="g-save">${t("save")}</button>
+        </div>
+        <hr style="width:100%;border:none;border-top:1px solid rgba(255,255,255,.15);margin:4px 0">
+        <h3 style="margin:0">${t("singleTitle")}</h3>
+      `;
+      const $g = (id) => gEl.querySelector("#" + id);
+      function gRefresh() {
+        $g("g-enabled").checked = g.enabled;
+        $g("g-scope").value = g.scope;
+        $g("g-source").value = g.source;
+        $g("g-url").value = g.url;
+        $g("g-url-row").classList.toggle("hidden", g.source !== "url");
+        $g("g-file-row").classList.toggle("hidden", g.source !== "file");
+        const p = g.source === "file" ? (gPreview || (globalCover.source === "file" && resolved.get("__global__")) || "") : g.url;
+        $g("g-prev").src = p || "";
+      }
+      // Preview of a saved image, even while turned off
+      if (!gPreview && !resolved.has("__global__") && globalCover.source === "file") {
+        getFile("__global__").then((b) => { if (b && !gPreview) { gPreview = URL.createObjectURL(b); gRefresh(); } }).catch(() => {});
+      }
+      $g("g-enabled").addEventListener("change", (e) => (g.enabled = e.target.checked));
+      $g("g-scope").addEventListener("change", (e) => (g.scope = e.target.value));
+      $g("g-source").addEventListener("change", (e) => { g.source = e.target.value; gRefresh(); });
+      $g("g-url").addEventListener("input", (e) => { g.url = e.target.value.trim(); gRefresh(); });
+      $g("g-file").addEventListener("change", (e) => {
+        g.file = e.target.files[0] || null;
+        if (g.file) gPreview = URL.createObjectURL(g.file);
+        gRefresh();
+      });
+      $g("g-save").addEventListener("click", async () => {
+        if (g.enabled && g.source === "url" && !g.url) { Spicetify.showNotification(t("enterUrl"), true); return; }
+        try {
+          if (g.source === "file") {
+            if (g.file) await putFile("__global__", g.file);
+            else if (g.enabled && !(await getFile("__global__"))) { Spicetify.showNotification(t("chooseImage"), true); return; }
+          }
+          globalCover = { enabled: g.enabled, scope: g.scope, source: g.source, url: g.url };
+          saveGlobal();
+          await resolveAll();
+          scanAll();
+          Spicetify.showNotification(g.enabled ? t("globalSaved") : t("globalOff"));
+        } catch (e) {
+          Spicetify.showNotification(t("saveFailed", e), true);
         }
-        globalCover = { enabled: g.enabled, scope: g.scope, source: g.source, url: g.url };
-        saveGlobal();
-        await resolveAll();
-        scanAll();
-        Spicetify.showNotification(g.enabled ? "Cover für alle Lieder gespeichert" : "Cover für alle Lieder deaktiviert");
-      } catch (e) {
-        Spicetify.showNotification("Speichern fehlgeschlagen: " + e, true);
-      }
-    });
-    gRefresh();
+      });
+      gRefresh();
 
-    const listEl = document.createElement("div");
-    listEl.className = "dre-cover";
-    el.append(gEl, listEl);
-
-    function render() {
-      const entries = Object.entries(covers);
-      if (!entries.length) { listEl.innerHTML = `<div class="hint">Noch keine eigenen Cover. Rechtsklick auf einen Song oder ein Album → „Cover ändern“.</div>`; return; }
-      listEl.innerHTML = `<div class="list"></div>`;
-      const list = listEl.querySelector(".list");
-      for (const [k, c] of entries) {
-        const it = document.createElement("div");
-        it.className = "item";
-        it.innerHTML = `<img><div class="t"><div></div><small></small></div><button class="btn">Bearbeiten</button><button class="btn">Entfernen</button>`;
-        it.querySelector("img").src = resolved.get(k) || "";
-        it.querySelector(".t div").textContent = c.name || c.uri;
-        it.querySelector("small").textContent = c.scope === "track" ? "Nur dieses Lied" : "Ganzes Album";
-        const [edit, del] = it.querySelectorAll("button");
-        edit.addEventListener("click", () => { Spicetify.PopupModal.hide(); setTimeout(() => openEditor(c.uri), 50); });
-        del.addEventListener("click", async () => { await removeCover(k); render(); });
-        list.appendChild(it);
+      // --- Covers for single songs/albums ---
+      const listEl = document.createElement("div");
+      listEl.className = "dre-cover";
+      function render() {
+        const entries = Object.entries(covers);
+        if (!entries.length) { listEl.innerHTML = `<div class="hint">${t("emptyList")}</div>`; return; }
+        listEl.innerHTML = `<div class="list"></div>`;
+        const list = listEl.querySelector(".list");
+        for (const [k, c] of entries) {
+          const it = document.createElement("div");
+          it.className = "item";
+          it.innerHTML = `<img><div class="t"><div></div><small></small></div><button class="btn">${t("edit")}</button><button class="btn">${t("remove")}</button>`;
+          it.querySelector("img").src = resolved.get(k) || "";
+          it.querySelector(".t div").textContent = c.name || c.uri;
+          it.querySelector("small").textContent = c.scope === "track" ? t("onlyThisSong") : t("wholeAlbumShort");
+          const [edit, del] = it.querySelectorAll("button");
+          edit.addEventListener("click", () => { Spicetify.PopupModal.hide(); setTimeout(() => openEditor(c.uri), 50); });
+          del.addEventListener("click", async () => { await removeCover(k); render(); });
+          list.appendChild(it);
+        }
       }
+      render();
+
+      el.append(langEl, gEl, listEl);
     }
-    render();
-    Spicetify.PopupModal.display({ title: "Eigene Cover", content: el, isLarge: true });
+
+    build();
+    Spicetify.PopupModal.display({ title: t("menuList"), content: el, isLarge: true });
   }
 
-  // ---------- Menüs ----------
+  // ---------- Menus ----------
   const isTrackOrAlbum = (uris) => uris.length === 1 && /^spotify:(track|album):/.test(uris[0]);
-  new Spicetify.ContextMenu.Item("Cover ändern", (uris) => openEditor(uris[0]), isTrackOrAlbum, "edit").register();
-  new Spicetify.ContextMenu.Item("Cover zurücksetzen", async (uris) => {
+  const ctxChange = new Spicetify.ContextMenu.Item(t("ctxChange"), (uris) => openEditor(uris[0]), isTrackOrAlbum, "edit");
+  const ctxReset = new Spicetify.ContextMenu.Item(t("ctxReset"), async (uris) => {
     let hash = null;
     if (!covers[uris[0]]) { try { hash = (await fetchInfo(uris[0])).hash; } catch {} }
     const k = existingKeyFor(uris[0], hash);
-    if (k) { await removeCover(k); Spicetify.showNotification("Original-Cover wiederhergestellt"); }
-    else Spicetify.showNotification("Dieser Eintrag hat kein eigenes Cover.");
-  }, (uris) => isTrackOrAlbum(uris) && (!!covers[uris[0]] || Object.values(covers).some((c) => c.uri === uris[0])), "x").register();
-  new Spicetify.Menu.Item("Eigene Cover", false, openList, "edit").register();
+    if (k) { await removeCover(k); Spicetify.showNotification(t("restored")); }
+    else Spicetify.showNotification(t("noCustomCover"));
+  }, (uris) => isTrackOrAlbum(uris) && (!!covers[uris[0]] || Object.values(covers).some((c) => c.uri === uris[0])), "x");
+  const menuList = new Spicetify.Menu.Item(t("menuList"), false, openList, "edit");
+  ctxChange.register();
+  ctxReset.register();
+  menuList.register();
+
+  // Rename menu entries when the language changes (event comes from either DRE extension)
+  function updateMenuNames() {
+    try {
+      ctxChange.name = t("ctxChange");
+      ctxReset.name = t("ctxReset");
+      menuList.children = t("menuList"); // Menu.Item is a ContextMenuV2.Item: its label is "children"
+    } catch {}
+  }
+  window.addEventListener("dre:lang", updateMenuNames);
 
   resolveAll().then(scanAll);
 })();

@@ -1,28 +1,122 @@
 // NAME: DRE Home
-// DESCRIPTION: Ersetzt die Startseite (Empfehlungen) durch eigenen Text, Bild oder Video. Einstellungen im Profilmenü.
+// DESCRIPTION: Replaces the Spotify home page (recommendations) with your own text, image or video. Settings in the profile menu. English / Deutsch.
 (function dreHome() {
-  if (!(window.Spicetify && Spicetify.Platform && Spicetify.Platform.History && Spicetify.Menu && Spicetify.PopupModal && document.querySelector(".Root__main-view"))) {
+  if (!(window.Spicetify && Spicetify.Platform && Spicetify.Platform.History && Spicetify.Menu && Spicetify.PopupModal && Spicetify.showNotification && document.querySelector(".Root__main-view"))) {
     setTimeout(dreHome, 300);
     return;
   }
 
-  // ---------- Einstellungen ----------
+  // ---------- Language (shared with DRE Cover) ----------
+  const LANG_KEY = "dre:lang"; // "auto" | "en" | "de"
+  const STRINGS = {
+    en: {
+      menu: "DRE Home",
+      title: "DRE Home settings",
+      language: "Language",
+      langAuto: "Automatic (Spotify language)",
+      enabled: "Replace home page",
+      show: "Show",
+      text: "Text",
+      image: "Image",
+      video: "Video",
+      source: "Source",
+      srcUrl: "Link (URL)",
+      srcFile: "File from PC",
+      url: "URL",
+      file: "File",
+      fit: "Fit",
+      fitCover: "Fill",
+      fitContain: "Show all",
+      zoom: "Zoom",
+      posX: "Position left/right",
+      posY: "Position up/down",
+      muted: "Mute video",
+      overlayText: "Show text on top",
+      size: "Size",
+      color: "Color",
+      reset: "Reset",
+      save: "Save",
+      selected: "Selected: ",
+      warnUnsupported: " ⚠ Spotify can't play this format. Please use WebM (VP9).",
+      warnMp4: " ⚠ MP4 usually doesn't work in Spotify (no H.264). WebM (VP9) recommended.",
+      fileStored: (n) => `Saved file available (${n})`,
+      noFile: "No file saved yet",
+      saved: "DRE Home saved",
+      fileSaveError: (e) => "Couldn't save the file: " + e,
+      imageError: "DRE Home: Couldn't load the image.",
+      videoCodecError: "DRE Home: Spotify can't play this video format (e.g. MP4/H.264). Please use WebM (VP9).",
+      videoError: (m) => "DRE Home: Couldn't load the video. " + m,
+    },
+    de: {
+      menu: "DRE Home",
+      title: "DRE Home Einstellungen",
+      language: "Sprache",
+      langAuto: "Automatisch (Spotify-Sprache)",
+      enabled: "Startseite ersetzen",
+      show: "Anzeigen",
+      text: "Text",
+      image: "Bild",
+      video: "Video",
+      source: "Quelle",
+      srcUrl: "Link (URL)",
+      srcFile: "Datei vom PC",
+      url: "URL",
+      file: "Datei",
+      fit: "Anpassen",
+      fitCover: "Ausfüllen",
+      fitContain: "Ganz anzeigen",
+      zoom: "Zoom",
+      posX: "Position links/rechts",
+      posY: "Position oben/unten",
+      muted: "Video stumm",
+      overlayText: "Text darüber anzeigen",
+      size: "Größe",
+      color: "Farbe",
+      reset: "Zurücksetzen",
+      save: "Speichern",
+      selected: "Ausgewählt: ",
+      warnUnsupported: " ⚠ Dieses Format kann Spotify nicht abspielen – bitte WebM (VP9) verwenden.",
+      warnMp4: " ⚠ MP4 geht in Spotify meist nicht (H.264 fehlt) – WebM (VP9) empfohlen.",
+      fileStored: (n) => `Gespeicherte Datei vorhanden (${n})`,
+      noFile: "Noch keine Datei gespeichert",
+      saved: "DRE Home gespeichert",
+      fileSaveError: (e) => "Datei konnte nicht gespeichert werden: " + e,
+      imageError: "DRE Home: Bild konnte nicht geladen werden.",
+      videoCodecError: "DRE Home: Spotify kann dieses Videoformat nicht abspielen (z. B. MP4/H.264). Bitte WebM (VP9) verwenden.",
+      videoError: (m) => "DRE Home: Video konnte nicht geladen werden. " + m,
+    },
+  };
+  const langSetting = () => localStorage.getItem(LANG_KEY) || "auto";
+  function lang() {
+    const s = langSetting();
+    if (s === "en" || s === "de") return s;
+    let loc = "";
+    try { loc = (Spicetify.Locale && Spicetify.Locale.getLocale && Spicetify.Locale.getLocale()) || ""; } catch {}
+    loc = loc || navigator.language || "en";
+    return loc.toLowerCase().startsWith("de") ? "de" : "en";
+  }
+  const t = (key, ...args) => {
+    const v = STRINGS[lang()][key] ?? STRINGS.en[key];
+    return typeof v === "function" ? v(...args) : v;
+  };
+
+  // ---------- Settings ----------
   const KEY = "dre-home:settings";
   const DEFAULTS = {
     enabled: true,
     mode: "text", // text | image | video
     text: "DRE",
     textColor: "",
-    textSize: 18, // in vw
+    textSize: 18, // vw
     mediaSource: "url", // url | file
     imageUrl: "",
     videoUrl: "",
     fit: "cover", // cover | contain
-    scale: 100, // in %
-    posX: 50, // in %
-    posY: 50, // in %
+    scale: 100, // %
+    posX: 50, // %
+    posY: 50, // %
     videoMuted: true,
-    overlayText: false, // Text zusätzlich über Bild/Video
+    overlayText: false, // also show text on top of image/video
   };
   function load() {
     try { return Object.assign({}, DEFAULTS, JSON.parse(localStorage.getItem(KEY) || "{}")); }
@@ -31,7 +125,7 @@
   function save(s) { localStorage.setItem(KEY, JSON.stringify(s)); }
   let settings = load();
 
-  // ---------- Lokale Dateien (IndexedDB, damit auch große Videos gehen) ----------
+  // ---------- Local files (IndexedDB, so large videos work too) ----------
   function db() {
     return new Promise((res, rej) => {
       const r = indexedDB.open("dre-home", 1);
@@ -107,7 +201,7 @@
   `;
   document.head.appendChild(style);
 
-  // ---------- Overlay rendern ----------
+  // ---------- Overlay ----------
   function ensureOverlay() {
     const main = document.querySelector(".Root__main-view");
     let overlay = document.getElementById("dre-home-overlay");
@@ -136,17 +230,15 @@
       if (src) {
         if (s.mode === "image") {
           mediaEl = document.createElement("img");
-          mediaEl.addEventListener("error", () => Spicetify.showNotification("DRE Home: Bild konnte nicht geladen werden.", true, 5000));
+          mediaEl.addEventListener("error", () => Spicetify.showNotification(t("imageError"), true, 5000));
         } else {
           mediaEl = document.createElement("video");
           mediaEl.autoplay = true; mediaEl.loop = true; mediaEl.playsInline = true;
           mediaEl.muted = s.videoMuted;
           mediaEl.addEventListener("error", () => {
-            const msg = mediaEl.error && mediaEl.error.message || "";
+            const msg = (mediaEl.error && mediaEl.error.message) || "";
             const codec = /NO_SUPPORTED_STREAMS|codec|format/i.test(msg);
-            Spicetify.showNotification(codec
-              ? "DRE Home: Spotify kann dieses Videoformat nicht abspielen (z. B. MP4/H.264). Bitte WebM (VP9) verwenden."
-              : "DRE Home: Video konnte nicht geladen werden. " + msg, true, 6000);
+            Spicetify.showNotification(codec ? t("videoCodecError") : t("videoError", msg), true, 6000);
           });
         }
         mediaEl.className = "dre-media";
@@ -162,16 +254,16 @@
     overlay.innerHTML = "";
     if (mediaEl) overlay.appendChild(mediaEl);
     if (s.mode === "text" || s.overlayText || !mediaEl) {
-      const t = document.createElement("span");
-      t.className = "dre-text";
-      t.textContent = s.text || "";
-      t.style.fontSize = `clamp(40px, ${Number(s.textSize) || 18}vw, 400px)`;
-      if (s.textColor) t.style.color = s.textColor;
-      overlay.appendChild(t);
+      const el = document.createElement("span");
+      el.className = "dre-text";
+      el.textContent = s.text || "";
+      el.style.fontSize = `clamp(40px, ${Number(s.textSize) || 18}vw, 400px)`;
+      if (s.textColor) el.style.color = s.textColor;
+      overlay.appendChild(el);
     }
   }
 
-  // Video nur abspielen, wenn Startseite sichtbar ist
+  // Only play the video while the home page is visible
   function syncVideo(isHome) {
     const v = document.querySelector("#dre-home-overlay video");
     if (!v) return;
@@ -186,95 +278,111 @@
     syncVideo(isHome);
   }
 
-  // ---------- Einstellungsfenster ----------
+  // ---------- Settings window ----------
   function openSettings() {
     const s = Object.assign({}, settings);
+    let langChoice = langSetting();
     const pendingFiles = {};
     const el = document.createElement("div");
     el.className = "dre-settings";
-    el.innerHTML = `
-      <div class="row">
-        <label for="dre-enabled">Startseite ersetzen</label>
-        <input type="checkbox" id="dre-enabled">
-      </div>
-      <div class="row">
-        <label>Anzeigen</label>
-        <div class="tabs">
-          <button data-mode="text">Text</button>
-          <button data-mode="image">Bild</button>
-          <button data-mode="video">Video</button>
-        </div>
-      </div>
 
-      <div class="section" id="dre-media-section">
+    // Builds the window in the current language; called again when the language changes.
+    function build() {
+      el.innerHTML = `
         <div class="row">
-          <label>Quelle</label>
-          <select id="dre-source">
-            <option value="url">Link (URL)</option>
-            <option value="file">Datei vom PC</option>
-          </select>
-        </div>
-        <div class="row" id="dre-url-row">
-          <label for="dre-url">URL</label>
-          <input type="text" id="dre-url" placeholder="https://...">
-        </div>
-        <div class="row" id="dre-file-row">
-          <label>Datei</label>
-          <input type="file" id="dre-file">
-        </div>
-        <div class="hint" id="dre-file-hint"></div>
-        <div class="row">
-          <label>Anpassen</label>
-          <select id="dre-fit">
-            <option value="cover">Ausfüllen</option>
-            <option value="contain">Ganz anzeigen</option>
+          <label for="dre-lang">${t("language")}</label>
+          <select id="dre-lang">
+            <option value="auto">${t("langAuto")}</option>
+            <option value="en">English</option>
+            <option value="de">Deutsch</option>
           </select>
         </div>
         <div class="row">
-          <label for="dre-scale">Zoom <span id="dre-scale-val"></span></label>
-          <input type="range" id="dre-scale" min="10" max="400" step="5">
+          <label for="dre-enabled">${t("enabled")}</label>
+          <input type="checkbox" id="dre-enabled">
         </div>
         <div class="row">
-          <label for="dre-posx">Position links/rechts</label>
-          <input type="range" id="dre-posx" min="0" max="100" step="1">
+          <label>${t("show")}</label>
+          <div class="tabs">
+            <button data-mode="text">${t("text")}</button>
+            <button data-mode="image">${t("image")}</button>
+            <button data-mode="video">${t("video")}</button>
+          </div>
         </div>
-        <div class="row">
-          <label for="dre-posy">Position oben/unten</label>
-          <input type="range" id="dre-posy" min="0" max="100" step="1">
-        </div>
-        <div class="row" id="dre-mute-row">
-          <label for="dre-muted">Video stumm</label>
-          <input type="checkbox" id="dre-muted">
-        </div>
-        <div class="row">
-          <label for="dre-overlaytext">Text darüber anzeigen</label>
-          <input type="checkbox" id="dre-overlaytext">
-        </div>
-      </div>
 
-      <div class="section" id="dre-text-section">
-        <div class="row">
-          <label for="dre-text">Text</label>
-          <textarea id="dre-text"></textarea>
+        <div class="section" id="dre-media-section">
+          <div class="row">
+            <label>${t("source")}</label>
+            <select id="dre-source">
+              <option value="url">${t("srcUrl")}</option>
+              <option value="file">${t("srcFile")}</option>
+            </select>
+          </div>
+          <div class="row" id="dre-url-row">
+            <label for="dre-url">${t("url")}</label>
+            <input type="text" id="dre-url" placeholder="https://...">
+          </div>
+          <div class="row" id="dre-file-row">
+            <label>${t("file")}</label>
+            <input type="file" id="dre-file">
+          </div>
+          <div class="hint" id="dre-file-hint"></div>
+          <div class="row">
+            <label>${t("fit")}</label>
+            <select id="dre-fit">
+              <option value="cover">${t("fitCover")}</option>
+              <option value="contain">${t("fitContain")}</option>
+            </select>
+          </div>
+          <div class="row">
+            <label for="dre-scale">${t("zoom")} <span id="dre-scale-val"></span></label>
+            <input type="range" id="dre-scale" min="10" max="400" step="5">
+          </div>
+          <div class="row">
+            <label for="dre-posx">${t("posX")}</label>
+            <input type="range" id="dre-posx" min="0" max="100" step="1">
+          </div>
+          <div class="row">
+            <label for="dre-posy">${t("posY")}</label>
+            <input type="range" id="dre-posy" min="0" max="100" step="1">
+          </div>
+          <div class="row" id="dre-mute-row">
+            <label for="dre-muted">${t("muted")}</label>
+            <input type="checkbox" id="dre-muted">
+          </div>
+          <div class="row">
+            <label for="dre-overlaytext">${t("overlayText")}</label>
+            <input type="checkbox" id="dre-overlaytext">
+          </div>
         </div>
-        <div class="row">
-          <label for="dre-size">Größe</label>
-          <input type="range" id="dre-size" min="3" max="30" step="1">
-        </div>
-        <div class="row">
-          <label for="dre-color">Farbe</label>
-          <input type="color" id="dre-color">
-        </div>
-      </div>
 
-      <div class="row" style="justify-content:flex-end">
-        <button class="btn" id="dre-reset">Zurücksetzen</button>
-        <button class="btn primary" id="dre-save">Speichern</button>
-      </div>
-    `;
+        <div class="section" id="dre-text-section">
+          <div class="row">
+            <label for="dre-text">${t("text")}</label>
+            <textarea id="dre-text"></textarea>
+          </div>
+          <div class="row">
+            <label for="dre-size">${t("size")}</label>
+            <input type="range" id="dre-size" min="3" max="30" step="1">
+          </div>
+          <div class="row">
+            <label for="dre-color">${t("color")}</label>
+            <input type="color" id="dre-color">
+          </div>
+        </div>
+
+        <div class="row" style="justify-content:flex-end">
+          <button class="btn" id="dre-reset">${t("reset")}</button>
+          <button class="btn primary" id="dre-save">${t("save")}</button>
+        </div>
+      `;
+      bind();
+      refresh();
+    }
 
     const $ = (id) => el.querySelector("#" + id);
     function refresh() {
+      $("dre-lang").value = langChoice;
       $("dre-enabled").checked = s.enabled;
       el.querySelectorAll(".tabs button").forEach((b) => b.classList.toggle("active", b.dataset.mode === s.mode));
       const media = s.mode !== "text";
@@ -301,26 +409,18 @@
         const pending = pendingFiles[s.mode];
         if (pending) {
           let warn = "";
-          if (s.mode === "video" && pending.type && !document.createElement("video").canPlayType(pending.type))
-            warn = " ⚠ Dieses Format kann Spotify nicht abspielen – bitte WebM (VP9) verwenden.";
-          else if (s.mode === "video" && /mp4|quicktime|x-m4v/i.test(pending.type))
-            warn = " ⚠ MP4 geht in Spotify meist nicht (H.264 fehlt) – WebM (VP9) empfohlen.";
-          $("dre-file-hint").textContent = "Ausgewählt: " + pending.name + warn;
+          if (s.mode === "video" && pending.type && !document.createElement("video").canPlayType(pending.type)) warn = t("warnUnsupported");
+          else if (s.mode === "video" && /mp4|quicktime|x-m4v/i.test(pending.type)) warn = t("warnMp4");
+          $("dre-file-hint").textContent = t("selected") + pending.name + warn;
+        } else {
+          getFile(s.mode).then((b) => {
+            $("dre-file-hint").textContent = b ? t("fileStored", b.name || s.mode) : t("noFile");
+          });
         }
-        else getFile(s.mode).then((b) => {
-          $("dre-file-hint").textContent = b ? "Gespeicherte Datei vorhanden (" + (b.name || s.mode) + ")" : "Noch keine Datei gespeichert";
-        });
       }
     }
 
-    el.querySelectorAll(".tabs button").forEach((b) => b.addEventListener("click", () => { s.mode = b.dataset.mode; refresh(); }));
-    $("dre-enabled").addEventListener("change", (e) => (s.enabled = e.target.checked));
-    $("dre-source").addEventListener("change", (e) => { s.mediaSource = e.target.value; refresh(); });
-    $("dre-url").addEventListener("input", (e) => { if (s.mode === "video") s.videoUrl = e.target.value.trim(); else s.imageUrl = e.target.value.trim(); });
-    $("dre-file").addEventListener("change", (e) => { const f = e.target.files[0]; if (f) { pendingFiles[s.mode] = f; refresh(); } });
-    $("dre-fit").addEventListener("change", (e) => (s.fit = e.target.value));
-    $("dre-muted").addEventListener("change", (e) => (s.videoMuted = e.target.checked));
-    // Live-Vorschau auf der Startseite beim Ziehen
+    // Live preview on the home page while dragging
     function preview() {
       const m = document.querySelector("#dre-home-overlay .dre-media");
       if (!m) return;
@@ -328,35 +428,60 @@
       m.style.transformOrigin = `${s.posX}% ${s.posY}%`;
       m.style.transform = `scale(${s.scale / 100})`;
     }
-    $("dre-scale").addEventListener("input", (e) => { s.scale = Number(e.target.value); $("dre-scale-val").textContent = `(${s.scale}%)`; preview(); });
-    $("dre-posx").addEventListener("input", (e) => { s.posX = Number(e.target.value); preview(); });
-    $("dre-posy").addEventListener("input", (e) => { s.posY = Number(e.target.value); preview(); });
-    $("dre-overlaytext").addEventListener("change", (e) => { s.overlayText = e.target.checked; refresh(); });
-    $("dre-text").addEventListener("input", (e) => (s.text = e.target.value));
-    $("dre-size").addEventListener("input", (e) => (s.textSize = Number(e.target.value)));
-    $("dre-color").addEventListener("input", (e) => (s.textColor = e.target.value));
 
-    $("dre-reset").addEventListener("click", () => { Object.assign(s, DEFAULTS); refresh(); });
-    $("dre-save").addEventListener("click", async () => {
-      try {
-        for (const [name, f] of Object.entries(pendingFiles)) await putFile(name, f);
-      } catch (err) {
-        Spicetify.showNotification("Datei konnte nicht gespeichert werden: " + err, true);
-        return;
-      }
-      settings = s;
-      save(settings);
-      await render();
-      update();
-      Spicetify.PopupModal.hide();
-      Spicetify.showNotification("DRE Home gespeichert");
-    });
+    function bind() {
+      $("dre-lang").addEventListener("change", (e) => {
+        langChoice = e.target.value;
+        localStorage.setItem(LANG_KEY, langChoice);
+        updateMenuNames();
+        window.dispatchEvent(new Event("dre:lang"));
+        build();
+        // Re-display so the window title switches language too
+        Spicetify.PopupModal.display({ title: t("title"), content: el, isLarge: true });
+      });
+      el.querySelectorAll(".tabs button").forEach((b) => b.addEventListener("click", () => { s.mode = b.dataset.mode; refresh(); }));
+      $("dre-enabled").addEventListener("change", (e) => (s.enabled = e.target.checked));
+      $("dre-source").addEventListener("change", (e) => { s.mediaSource = e.target.value; refresh(); });
+      $("dre-url").addEventListener("input", (e) => { if (s.mode === "video") s.videoUrl = e.target.value.trim(); else s.imageUrl = e.target.value.trim(); });
+      $("dre-file").addEventListener("change", (e) => { const f = e.target.files[0]; if (f) { pendingFiles[s.mode] = f; refresh(); } });
+      $("dre-fit").addEventListener("change", (e) => (s.fit = e.target.value));
+      $("dre-muted").addEventListener("change", (e) => (s.videoMuted = e.target.checked));
+      $("dre-scale").addEventListener("input", (e) => { s.scale = Number(e.target.value); $("dre-scale-val").textContent = `(${s.scale}%)`; preview(); });
+      $("dre-posx").addEventListener("input", (e) => { s.posX = Number(e.target.value); preview(); });
+      $("dre-posy").addEventListener("input", (e) => { s.posY = Number(e.target.value); preview(); });
+      $("dre-overlaytext").addEventListener("change", (e) => { s.overlayText = e.target.checked; refresh(); });
+      $("dre-text").addEventListener("input", (e) => (s.text = e.target.value));
+      $("dre-size").addEventListener("input", (e) => (s.textSize = Number(e.target.value)));
+      $("dre-color").addEventListener("input", (e) => (s.textColor = e.target.value));
 
-    refresh();
-    Spicetify.PopupModal.display({ title: "DRE Home Einstellungen", content: el, isLarge: true });
+      $("dre-reset").addEventListener("click", () => { Object.assign(s, DEFAULTS); refresh(); });
+      $("dre-save").addEventListener("click", async () => {
+        try {
+          for (const [name, f] of Object.entries(pendingFiles)) await putFile(name, f);
+        } catch (err) {
+          Spicetify.showNotification(t("fileSaveError", err), true);
+          return;
+        }
+        settings = s;
+        save(settings);
+        await render();
+        update();
+        Spicetify.PopupModal.hide();
+        Spicetify.showNotification(t("saved"));
+      });
+    }
+
+    build();
+    Spicetify.PopupModal.display({ title: t("title"), content: el, isLarge: true });
   }
 
-  new Spicetify.Menu.Item("DRE Home", false, openSettings, "home").register();
+  const menuItem = new Spicetify.Menu.Item(t("menu"), false, openSettings, "home");
+  menuItem.register();
+  function updateMenuNames() {
+    // Menu.Item is a ContextMenuV2.Item: its label is "children"
+    try { menuItem.children = t("menu"); } catch {}
+  }
+  window.addEventListener("dre:lang", updateMenuNames);
 
   update();
   Spicetify.Platform.History.listen(update);
